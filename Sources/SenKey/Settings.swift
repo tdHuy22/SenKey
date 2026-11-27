@@ -101,6 +101,9 @@ struct StoredSettings: Codable, Equatable {
     var macrosInTerminals = false
     var macros: [Macro] = []
     var autoCheckUpdates = true
+    var typingSound = false
+    var typingSoundVolume = 0.6
+    var detectAgentCLI = false
 
     init() {}
 
@@ -108,6 +111,8 @@ struct StoredSettings: Codable, Equatable {
         case defaultMethod, vietnameseByDefault, modernToneStyle, autoRestoreEnglish, hotkey, customHotkey, rules
         case quickTelex, quickStartConsonant, quickEndConsonant, escRestore, tempEnglishKey, autoCapitalize
         case macrosEnabled, macrosInEnglish, macrosInTerminals, macros, autoCheckUpdates
+        case typingSound, typingSoundVolume
+        case detectAgentCLI
     }
 
     init(from decoder: Decoder) throws {
@@ -135,6 +140,10 @@ struct StoredSettings: Codable, Equatable {
         // Mục không `isAllowed` vẫn giữ (gõ tắt nhiều dòng tạo ở 1.2.0) để người dùng tự sửa; bảng tra bỏ qua chúng.
         macros = get(.macros, d.macros)
         autoCheckUpdates = get(.autoCheckUpdates, d.autoCheckUpdates)
+        typingSound = get(.typingSound, d.typingSound)
+        let volume = get(.typingSoundVolume, d.typingSoundVolume)
+        typingSoundVolume = volume.isFinite ? min(max(volume, 0), 1) : d.typingSoundVolume
+        detectAgentCLI = get(.detectAgentCLI, d.detectAgentCLI)
     }
 }
 
@@ -182,6 +191,9 @@ final class Settings: ObservableObject {
     @Published var macrosInTerminals: Bool { didSet { save() } }
     @Published var macros: [Macro] { didSet { save() } }
     @Published var autoCheckUpdates: Bool { didSet { save() } }
+    @Published var typingSound: Bool { didSet { save() } }
+    @Published var typingSoundVolume: Double { didSet { save() } }
+    @Published var detectAgentCLI: Bool { didSet { save() } }
 
     private var loading = false
 
@@ -209,6 +221,9 @@ final class Settings: ObservableObject {
         macrosInTerminals = s.macrosInTerminals
         macros = s.macros
         autoCheckUpdates = s.autoCheckUpdates
+        typingSound = s.typingSound
+        typingSoundVolume = s.typingSoundVolume
+        detectAgentCLI = s.detectAgentCLI
     }
 
     var stored: StoredSettings {
@@ -231,6 +246,9 @@ final class Settings: ObservableObject {
         s.macrosInTerminals = macrosInTerminals
         s.macros = macros
         s.autoCheckUpdates = autoCheckUpdates
+        s.typingSound = typingSound
+        s.typingSoundVolume = typingSoundVolume
+        s.detectAgentCLI = detectAgentCLI
         return s
     }
 
@@ -255,6 +273,9 @@ final class Settings: ObservableObject {
         macrosInTerminals = s.macrosInTerminals
         macros = s.macros
         autoCheckUpdates = s.autoCheckUpdates
+        typingSound = s.typingSound
+        typingSoundVolume = s.typingSoundVolume
+        detectAgentCLI = s.detectAgentCLI
         loading = false
         save()
     }
@@ -343,7 +364,10 @@ final class Settings: ObservableObject {
         c.autoCapitalize = autoCapitalize
         c.macros = macrosEnabled ? MacroExpander.table(macros) : [:]
         c.macrosInEnglish = macrosInEnglish
-        if !macrosInTerminals { c.noMacroApps = Self.terminalApps }
+        // Agent CLI trong Terminal cũng là terminal: gõ tắt bung rồi Enter là gửi prompt cho agent đang tự chạy lệnh (TM-15).
+        if !macrosInTerminals { c.noMacroApps = Self.terminalApps.union([AgentContext.id]) }
+        c.typingSound = typingSound
+        c.detectAgentCLI = detectAgentCLI
         return c
     }
 

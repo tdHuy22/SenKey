@@ -9,7 +9,7 @@ Telex · VNI · Simple Telex · VIQR · gõ tắt · kiểu gõ riêng cho từn
 ![macOS 13+](https://img.shields.io/badge/macOS-13%2B-000000?logo=apple&logoColor=white)
 ![Swift 5](https://img.shields.io/badge/Swift-5-F05138?logo=swift&logoColor=white)
 ![Universal](https://img.shields.io/badge/Apple%20Silicon%20%2B%20Intel-universal-4B8BBE)
-![Tests](https://img.shields.io/badge/tests-208%2F208%20passing-2ea44f)
+![Tests](https://img.shields.io/badge/tests-343%2F343%20passing-2ea44f)
 ![Speed](https://img.shields.io/badge/engine-~1.2%C2%B5s%2Fph%C3%ADm-orange)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
@@ -27,9 +27,11 @@ Telex · VNI · Simple Telex · VIQR · gõ tắt · kiểu gõ riêng cho từn
 | ✂️ **Gõ tắt** | `ko` → `không`, `Ko` → `Không`, `KO` → `KHÔNG`; chèn ngày giờ bằng `{date}`, `{time}`; dùng được cả khi gõ tiếng Anh |
 | ⚡ **Gõ nhanh** | Quick Telex (`cc` → `ch`, `nn` → `ng`…), phụ âm đầu/cuối gõ tắt (`f` → `ph`, `g` → `ng`…), tự viết hoa đầu câu. Tắt sẵn, bật trong Cài đặt |
 | 🎯 **Riêng cho từng app** | VS Code gõ tiếng Anh, Messenger gõ Telex, Excel gõ VNI. SenKey tự nhớ |
+| 🤖 **Agent CLI trong Terminal** | Gõ tiếng Việt trong `claude`, `opencode`, `codex`, `gemini`… mà dấu nhắc shell trong cùng Terminal vẫn tiếng Anh. Tắt sẵn, bật trong Cài đặt |
 | 🚫 **Không marked text** | Không có chữ gạch chân, không lặp chữ kiểu `viêviệt` |
 | 🌐 **Sửa lỗi ô gợi ý** | Thanh địa chỉ Chrome / Safari / Firefox / Edge / Arc / Cốc Cốc, Spotlight, Raycast, Alfred, Excel |
 | 🔤 **Tự khôi phục tiếng Anh** | Từ điển 1.415 từ: `different`, `message`, `more`, `data` vẫn là chính nó. Từ trùng tiếng Việt (`this` → `thí`) thì nhấn **Esc** để lấy lại tiếng Anh |
+| 🔔 **Tiếng máy đánh chữ** | Lách cách như máy Hermes thời xưa ở mọi phím, Enter có chuông "ting". Tắt sẵn, bật ở menu, chỉnh âm lượng trong Cài đặt |
 | 🔄 **Tự cập nhật** | Mỗi ngày hỏi GitHub một lần, kiểm chữ ký trước khi cài. Tắt được |
 | ⚡ **Siêu nhẹ** | Engine xử lý mỗi phím trong khoảng 1,2 µs, app nằm gọn trên menu bar |
 | 🛡️ **An toàn** | Tự gỡ bộ bắt phím trong 0,5 giây khi mất quyền Trợ năng, không làm treo máy |
@@ -121,6 +123,9 @@ chữ ký ghim trong `get.sh`. Repo bật immutable releases, nên đăng bản 
 
 Phím tắt đảo Việt/Anh có thể đổi sang **⌥Z**, **⌃Space**, **⌘⇧Space** hoặc tự ghi một tổ hợp bất kỳ trong **Cài đặt → Hệ thống**.
 Ứng dụng nào gõ ra sai hoặc thiếu chữ thì bật **Từng phím** cho nó trong **Cài đặt → Ứng dụng**.
+Trong Terminal, agent CLI (`claude`, `opencode`, `codex`, `gemini`, `aider`…) có luật riêng **Agent CLI trong Terminal**: đặt Terminal là Tiếng Anh, agent theo mặc định, thế là gõ tiếng Việt cho agent còn lệnh shell không bị thêm dấu. Nhấn ⌃⇧ khi đang ở agent thì chỉ đổi luật của agent. Tính năng này tắt sẵn, bật ở **Cài đặt → Ứng dụng**.
+SenKey nhận ra agent bằng danh sách tiến trình trong các cửa sổ Terminal và tiêu đề cửa sổ đang mở (quyền Trợ năng sẵn có, không xin thêm quyền), không phân tích biến môi trường (bộ đệm chứa chúng được xoá ngay) và không ghi lại dòng lệnh.
+Bật **Tiếng máy đánh chữ** ngay trên menu; âm lượng chỉnh ở **Cài đặt → Hệ thống → Tiếng gõ**. Phím tắt ⌘/⌃ và phím giữ lâu không kêu.
 **Cài đặt → Hệ thống → Xuất cài đặt** lưu mọi thứ (cả gõ tắt) ra một file để chuyển sang máy khác.
 
 **VIQR:** `a'` á · ``a` `` à · `a?` ả · `a~` ã · `a.` ạ · `a^` â · `a(` ă · `o+` ơ · `dd` đ. Muốn gõ dấu câu ngay sau chữ thì thêm `\` (`đi\.` → `đi.`).
@@ -150,6 +155,15 @@ flowchart LR
   Chuyển sang **En** trước khi gõ mật khẩu ở đó, hoặc đặt Terminal ở chế độ tiếng Anh.
 - Sau khi nhấn Space rồi Backspace quay lại từ trước, cần gõ lại cả từ để thêm dấu.
 - Từ tiếng Anh trùng một từ Việt có thật (`this` → `thí`, `has` → `há`) giữ dạng tiếng Việt, vì Telex chỉ có đúng cách gõ đó. Nhấn **Esc** để lấy lại tiếng Anh.
+- Nhận agent CLI chỉ chạy trong **Terminal** của macOS (iTerm, Ghostty, Warp… dùng luật của app như cũ).
+  Agent chạy trong `tmux`, `screen` hay qua `ssh` không nhận ra được; khi không chắc, SenKey coi là dấu nhắc shell.
+  Vừa mở hay thoát agent, có thể mất tới khoảng 1 giây (sau Enter, ⌃C, ⌃D thì nhanh hơn) để biểu tượng Vi/En đổi theo.
+  Vừa đổi tab thì 0,3 s đầu tạm coi là shell; lúc còn giữ chuột (kéo tab, nhấn giữ menu) cũng tạm coi là shell.
+  Vừa click hay đổi tab lúc Terminal bận (agent in ra nhiều), SenKey có thể tạm coi là shell tới khi đọc được tiêu đề cửa sổ.
+  Agent `goose` không được nhận, vì trùng tên công cụ migration cơ sở dữ liệu `goose` chạy ở dấu nhắc shell.
+  Cần mục **Tên tiến trình đang chạy** (Active process name) trong tiêu đề cửa sổ Terminal (Cài đặt Terminal → Hồ sơ → Cửa sổ, mặc định bật);
+  tắt mục này thì khi mở nhiều tab vừa agent vừa shell, SenKey thường coi là shell.
+  Lệnh có tham số chứa ` — ` (gạch dài có khoảng trắng hai bên) có thể làm đọc sai tiêu đề; khi đó SenKey giữ tiếng Anh.
 - Tự cập nhật chỉ chạy với bản phát hành chính thức. Bản tự build thì cập nhật bằng lệnh cài một dòng.
 
 ## 🗑️ Gỡ cài đặt
@@ -169,7 +183,9 @@ SenKey/
 │   │   ├── VietnameseEngine.swift          # Telex/VNI/Simple Telex/VIQR, vị trí dấu, kiểm tra hợp lệ, backspace
 │   │   ├── EnglishWords.swift              # từ điển tiếng Anh (sinh bằng Tools/EnglishWords/generate.sh)
 │   │   ├── TextExpansion.swift             # gõ tắt, viết hoa đầu câu
-│   │   └── HotkeySpec.swift                # phím tắt tuỳ chỉnh, so sánh phiên bản
+│   │   ├── HotkeySpec.swift                # phím tắt tuỳ chỉnh, so sánh phiên bản
+│   │   ├── KeySound.swift                  # chọn tiếng gõ theo phím
+│   │   └── TerminalContext.swift           # nhận agent CLI: tiêu đề Terminal, argv, quyết định agent/shell
 │   ├── SenKey/
 │   │   ├── KeyboardHook.swift              # CGEventTap, gửi Backspace + Unicode, phím tắt
 │   │   ├── Settings.swift                  # cài đặt theo ứng dụng (UserDefaults)
@@ -177,8 +193,11 @@ SenKey/
 │   │   ├── SettingsView.swift              # cửa sổ cài đặt (SwiftUI)
 │   │   ├── OnboardingView.swift            # cửa sổ hướng dẫn lần đầu
 │   │   ├── Updater.swift                   # tự cập nhật (kiểm chữ ký giống get.sh)
+│   │   ├── TypingSound.swift               # phát tiếng máy đánh chữ (AVAudioEngine)
+│   │   ├── TerminalProbe.swift             # dò tiến trình nền trong các tty của Terminal.app
 │   │   └── Diagnostics.swift               # nhật ký sự kiện, báo lỗi
-│   └── EngineTests/main.swift              # 208 test mô phỏng gõ, chạy tự động khi build
+│   └── EngineTests/main.swift              # 343 test mô phỏng gõ, chạy tự động khi build
+├── Resources/Sounds/                       # tiếng máy đánh chữ (CC0, xem bên dưới)
 ├── Tools/KeyProbe/                         # công cụ ghi log sự kiện phím để debug
 ├── Tools/EnglishWords/                     # sinh lại từ điển tiếng Anh
 ├── .github/workflows/build.yml             # CI: test + build trên macOS mỗi lần push
@@ -195,6 +214,19 @@ Build thủ công: `./build.sh` (dùng `swiftc` trực tiếp, không cần Xcod
 ## 📄 Giấy phép
 
 [MIT](LICENSE): tự do dùng, sửa, chia sẻ, kể cả cho mục đích thương mại, miễn là giữ lại thông báo bản quyền.
+
+### 🔔 Tiếng máy đánh chữ
+
+Bản thu thật máy **Hermes Precisa 305** của Joseph SARDIN, [BigSoundBank.com](https://bigsoundbank.com), giấy phép
+[CC0 1.0](https://bigsoundbank.com/droit.html) (tương đương phạm vi công cộng). Các file trong `Resources/Sounds/` được cắt,
+chuyển sang WAV 16-bit mono 44,1 kHz và chỉnh âm lượng từ các bản gốc (AIFF) sau:
+
+| File | Bản gốc | SHA-256 bản gốc |
+|---|---|---|
+| `key1.wav` | [Typewriter, Key #2842](https://bigsoundbank.com/typewriter-key-s2842.html) | `1f78a12a1278efe1750dabf9eb118f9076d2edd355b35fc07c866989df6ec8fd` |
+| `key2.wav`, `key3.wav`, `backspace.wav` | [Typewriter #2 #2835](https://bigsoundbank.com/typewriter-2-s2835.html) | `75e42d3fd88d91183075f1205e8a1ff0dc8757329dabf36ad5b955c39a980390` |
+| `space.wav` | [Typewriter, space #2843](https://bigsoundbank.com/typewriter-space-s2843.html) | `7c587e98591563a8325e448331c606ed135c75feec5837b89a228779922626af` |
+| `return.wav` | [Typewriter, bell #2 #2845](https://bigsoundbank.com/typewriter-bell-s2845.html) | `0eb636baad1cda0a487a6c9ed7a44f6b294f1a751d25a1bcbfafea861f6f5afb` |
 
 ## ☕ Nạp token cho tác giả
 

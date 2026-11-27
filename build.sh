@@ -19,6 +19,16 @@ done
 lipo -create -output "$APP/Contents/MacOS/SenKey" build/SenKey-arm64 build/SenKey-x86_64
 rm build/SenKey-arm64 build/SenKey-x86_64
 
+# Tiếng máy đánh chữ (CC0, xem README). Chép trước khi ký để chữ ký niêm cả file âm.
+# Chỉ nhận WAV PCM 16-bit mono 44,1 kHz: file lạ không được vào bộ giải mã của tiến trình đọc phím (TM-16).
+for f in Resources/Sounds/*.wav; do
+  if ! afinfo "$f" | grep -qE '^File type ID: +WAVE$' || ! afinfo "$f" | grep -qE '^Data format: +1 ch, +44100 Hz, Int16$'; then
+    echo "✗ $f không phải WAV PCM 16-bit mono 44,1 kHz" >&2
+    exit 1
+  fi
+done
+cp Resources/Sounds/*.wav "$APP/Contents/Resources/"
+
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

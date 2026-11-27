@@ -17,6 +17,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Ứng dụng người dùng đang làm việc (không tính chính SenKey).
     private var targetApp: NSRunningApplication?
+    /// Ngữ cảnh bộ bắt phím đang dùng (bundle ID, hay `AgentContext.id` khi ở agent CLI trong Terminal).
+    private var hookContextID: String?
+    /// Ngữ cảnh lúc mở menu: các mục trong menu áp dụng cho đúng ngữ cảnh người dùng đã thấy ở tiêu đề menu.
+    private var menuContextID: String?
+
+    /// Ngữ cảnh mà biểu tượng Vi/En và menu nói tới: agent CLI khi bộ bắt phím đang ở agent trong Terminal
+    /// và Terminal vẫn là app đang làm việc; còn lại là app đang làm việc.
+    private var effectiveContextID: String? {
+        let app = targetApp?.bundleIdentifier
+        if hookContextID == AgentContext.id && app == AgentContext.terminalBundleID { return AgentContext.id }
+        return app
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -30,9 +42,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 guard let self,
                       let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
                 if app.bundleIdentifier != Bundle.main.bundleIdentifier { self.targetApp = app }
-                self.hook.frontmostChanged(to: app.bundleIdentifier)
+                self.hook.frontmostChanged(to: app.bundleIdentifier, pid: app.processIdentifier)
                 self.updateStatusIcon()
             }
+            .store(in: &cancellables)
+        // Đổi Space mà app frontmost không đổi (Terminal có cửa sổ ở cả hai Space): cửa sổ đang focus vẫn có thể khác.
+        NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.activeSpaceDidChangeNotification)
+            .sink { [weak self] _ in self?.hook.activeSpaceChanged() }
             .store(in: &cancellables)
 
         settings.objectWillChange
@@ -40,9 +56,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             .sink { [weak self] in
                 guard let self else { return }
                 self.hook.update(config: self.settings.hookConfig())
+                self.updateTypingSound()
                 self.updateStatusIcon()
             }
             .store(in: &cancellables)
+        updateTypingSound()
 
         // Cửa sổ của chính SenKey (Cài đặt, Hướng dẫn) luôn theo kiểu gõ mặc định. Bản cũ để phím tắt bấm
         // trong đó tắt tiếng Việt cho chính SenKey mà menu bar không báo; xoá cài đặt sinh ra từ lỗi đó.
@@ -50,9 +68,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             settings.rules.removeValue(forKey: own)
         }
 
+        hook.onContextChange = { [weak self] id in
+            guard let self else { return }
+            self.hookContextID = id
+            self.updateStatusIcon()
+        }
         hook.onToggle = { [weak self] bundleID in
             guard let self else { return }
             // Phím tắt bấm trong cửa sổ SenKey áp dụng cho app đang làm việc, đúng như biểu tượng Vi/En.
+            // Bấm trong agent CLI thì bundleID là AgentContext.id: đổi luật của agent, không đổi luật Terminal.
             let own = bundleID != nil && bundleID == Bundle.main.bundleIdentifier
             let id = own ? self.targetApp?.bundleIdentifier : bundleID ?? self.targetApp?.bundleIdentifier
             guard let id else { return }
@@ -67,6 +91,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             showOnboarding()
         }
         scheduleUpdateChecks()
+    }
+
+    private func updateTypingSound() {
+        TypingSound.shared.configure(enabled: settings.typingSound, volume: settings.typingSoundVolume)
     }
 
     /// Kiểm tra bản mới tối đa một lần mỗi ngày: lúc mở app (trễ một chút) và mỗi 6 giờ hỏi lại xem đã tới hạn chưa.
@@ -140,7 +168,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if !hook.isInstalled {
             text = "⚠︎"
         } else {
-            text = settings.method(for: targetApp?.bundleIdentifier) == nil ? "En" : "Vi"
+            text = settings.method(for: effectiveContextID) == nil ? "En" : "Vi"
         }
         button.attributedTitle = NSAttributedString(string: text, attributes: [
             .font: NSFont.systemFont(ofSize: 13, weight: .bold),
@@ -156,8 +184,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.addItem(.separator())
         }
 
-        if let app = targetApp, let id = app.bundleIdentifier {
-            let name = app.localizedName ?? id
+        menuContextID = effectiveContextID
+        if let app = targetApp, let id = menuContextID {
+            let name = id == AgentContext.id ? AgentContext.displayName : app.localizedName ?? id
             let method = settings.method(for: id)
             let header = NSMenuItem(title: "\(name): \(method.map { "Tiếng Việt – \($0.displayName)" } ?? "Tiếng Anh")",
                                     action: nil, keyEquivalent: "")
@@ -181,9 +210,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             modeItem.submenu = modeMenu
             menu.addItem(modeItem)
 
-            let fix = item("Sửa lỗi lặp chữ ở ô gợi ý (trình duyệt…)", #selector(toggleFixAutocomplete))
-            fix.state = settings.fixAutocomplete(for: id) ? .on : .off
-            menu.addItem(fix)
+            // Agent CLI nhận phím như Terminal: "Sửa gợi ý" theo luật của Terminal, không có mục riêng.
+            if id != AgentContext.id {
+                let fix = item("Sửa lỗi lặp chữ ở ô gợi ý (trình duyệt…)", #selector(toggleFixAutocomplete))
+                fix.state = settings.fixAutocomplete(for: id) ? .on : .off
+                menu.addItem(fix)
+            }
             menu.addItem(.separator())
         }
 
@@ -202,6 +234,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                               #selector(toggleVietnameseByDefault)))
         menu.addItem(checkbox("Đặt dấu kiểu mới (hoà, thuỷ)", settings.modernToneStyle, #selector(toggleToneStyle)))
         menu.addItem(checkbox("Tự khôi phục từ tiếng Anh", settings.autoRestoreEnglish, #selector(toggleAutoRestore)))
+        menu.addItem(checkbox("Tiếng máy đánh chữ", settings.typingSound, #selector(toggleTypingSound)))
         menu.addItem(.separator())
         menu.addItem(item("Cài đặt & danh sách ứng dụng…", #selector(openSettings), key: ","))
         menu.addItem(item("Hướng dẫn cài đặt…", #selector(showOnboarding)))
@@ -223,6 +256,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     static func appName(for bundleID: String) -> String {
+        if bundleID == AgentContext.id { return AgentContext.displayName }
         if let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first,
            let name = app.localizedName { return name }
         if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
@@ -234,18 +268,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: - Hành động
 
     @objc private func toggleCurrentApp() {
-        guard let id = targetApp?.bundleIdentifier else { return }
+        guard let id = menuContextID else { return }
         settings.toggle(for: id, name: Self.appName(for: id))
     }
 
     @objc private func setAppMode(_ sender: NSMenuItem) {
-        guard let id = targetApp?.bundleIdentifier,
+        guard let id = menuContextID,
               let raw = sender.representedObject as? String, let mode = AppMode(rawValue: raw) else { return }
         settings.setMode(mode, for: id, name: Self.appName(for: id))
     }
 
     @objc private func toggleFixAutocomplete() {
-        guard let id = targetApp?.bundleIdentifier else { return }
+        guard let id = menuContextID else { return }
         settings.setFixAutocomplete(!settings.fixAutocomplete(for: id), for: id, name: Self.appName(for: id))
     }
 
@@ -257,6 +291,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func toggleVietnameseByDefault() { settings.vietnameseByDefault.toggle() }
     @objc private func toggleToneStyle() { settings.modernToneStyle.toggle() }
     @objc private func toggleAutoRestore() { settings.autoRestoreEnglish.toggle() }
+    @objc private func toggleTypingSound() { settings.typingSound.toggle() }
     @objc private func checkForUpdates() { Updater.shared.check(userInitiated: true) }
     @objc private func reportBug() { BugReport.open(settings: settings, hookInstalled: hook.isInstalled) }
 

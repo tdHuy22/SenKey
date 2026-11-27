@@ -23,6 +23,10 @@ struct HookConfig {
     var macrosInEnglish = true
     /// Ứng dụng không bung gõ tắt (terminal, trừ khi người dùng bật).
     var noMacroApps: Set<String> = []
+    /// Tiếng máy đánh chữ ở mọi phím, mọi app.
+    var typingSound = false
+    /// Nhận ra agent CLI trong Terminal.app và dùng luật của `AgentContext.id`.
+    var detectAgentCLI = false
 
     func method(for bundleID: String?) -> InputMethod? {
         if let id = bundleID, let m = appMethods[id] { return m }
@@ -36,8 +40,12 @@ struct HookConfig {
 ///
 /// Hiệu năng:
 /// - Các tap chạy trên một luồng riêng ưu tiên cao: menu/cửa sổ cài đặt bận cũng không làm trễ phím.
-/// - Không có timer định kỳ: ứng dụng đang nhận phím chỉ được đọc lại khi có sự kiện
-///   (đổi app, click, ⌘/⌃/⌥, Esc/Return…), nên lúc rảnh app không thức dậy.
+/// - Ứng dụng đang nhận phím chỉ được đọc lại khi có sự kiện (đổi app, click, ⌘/⌃/⌥, Esc/Return…).
+///   Timer duy nhất là dò agent CLI mỗi giây, chỉ sống khi đã bật nhận agent và đang ở Terminal
+///   (thêm một chuỗi dò dày trong 2 s sau Return, ⌃C, ⌃D ở agent); ra app khác là huỷ, nên lúc rảnh app không thức dậy.
+///   Sau click, nhả chuột, đổi app, đổi Space hay phím đổi tab ở Terminal có thêm một lần dò ở 0,35 s (timer một lần,
+///   sự kiện mới dời lại); lần dò đó chưa xoá được cờ đổi focus (AX quá giờ, chuột còn nhấn) thì dò lại tối đa 4 lần,
+///   cách 0,25 s, trên cùng timer.
 ///
 /// An toàn hệ thống (tránh treo máy):
 /// - Tap chủ động (có thể chặn phím) CHỈ nhận keyDown. Chuột và phím bổ trợ đi qua tap listen-only.
@@ -55,6 +63,13 @@ final class KeyboardHook {
         var contextBundleID: String?
         var frontmostBundleID: String?
         var resetGeneration = 0
+        /// Kết quả dò gần nhất của Terminal (theo pid), dùng ngay khi quay lại Terminal trong lúc chờ dò lại.
+        /// `allAgent`: mọi tty đều chạy agent, nên cửa sổ nào được focus cũng là agent. Ca lẫn lộn thì false:
+        /// lần dò đó chỉ đúng cho cửa sổ focus lúc ấy, còn quay lại có thể bằng click thẳng vào cửa sổ shell.
+        var lastTerminal: (pid: pid_t, allAgent: Bool)?
+        /// Có tin tiêu đề cửa sổ Terminal không (TM-14). Nằm dưới khoá chung, không trên contextQueue: luồng bắt phím
+        /// ghi sự kiện đổi focus ngay lúc nó xảy ra, nên lần dò đang đọc AX dở cũng thấy, và không xoá cờ.
+        var focusGate = FocusGate()
     }
 
     private let shared: OSAllocatedUnfairLock<Shared>
@@ -74,6 +89,21 @@ final class KeyboardHook {
 
     // Chỉ dùng trên contextQueue
     private var lastContextRead: TimeInterval = 0
+    /// Dò lại mỗi giây khi đang ở Terminal (agent thoát về shell không đổi app nào, cũng không có click).
+    private var terminalTimer: DispatchSourceTimer?
+    /// Chuỗi dò dày sau khi có thể vừa thoát agent (TM-14). Một timer dùng lại: phím mới đặt lại chuỗi từ đầu.
+    private var exitBurstTimer: DispatchSourceTimer?
+    private var exitBurstStart: TimeInterval = 0
+    private var exitBurstStep = 0
+    private static let exitBurstDelays: [TimeInterval] = [0.15, 0.3, 0.5, 0.8, 1.2, 2.0]
+    /// Lần dò Terminal trước, để giữ kết quả khi Terminal bận không trả tiêu đề.
+    private var lastTerminalSnapshot: TerminalFocus.Snapshot?
+    /// Lần dò ngay sau khi hết `FocusGate.settle` kể từ sự kiện đổi focus cuối. Trước mốc đó ca lẫn lộn ra shell, nên
+    /// không có lần dò này thì "agent" của tab đúng phải chờ timer 1 s. Một timer một lần, dùng lại cho mọi sự kiện.
+    private var focusSettleTimer: DispatchSourceTimer?
+    private static let settleProbeDelay = FocusGate.settle + 0.05
+    /// Số lần dò lại sau lần dò settle mà cờ vẫn còn. Sự kiện đổi focus mới đặt lại.
+    private var settleRetry = SettleRetry()
 
     // Chỉ dùng trên luồng chính
     private var keyTap: CFMachPort?
@@ -82,8 +112,11 @@ final class KeyboardHook {
 
     private let contextQueue = DispatchQueue(label: "vn.senkey.context", qos: .userInitiated)
 
-    /// Gọi trên luồng chính khi người dùng nhấn phím tắt đảo Việt/Anh, kèm bundle ID của app đang nhận phím.
+    /// Gọi trên luồng chính khi người dùng nhấn phím tắt đảo Việt/Anh, kèm bundle ID của app đang nhận phím
+    /// (`AgentContext.id` khi đang ở agent CLI trong Terminal).
     var onToggle: ((String?) -> Void)?
+    /// Gọi trên luồng chính khi ngữ cảnh đang nhận phím đổi (bundle ID, hay `AgentContext.id`).
+    var onContextChange: ((String?) -> Void)?
 
     init(config: HookConfig) {
         let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
@@ -109,7 +142,9 @@ final class KeyboardHook {
             return false
         }
 
-        let listenMask: CGEventMask = [CGEventType.flagsChanged, .leftMouseDown, .rightMouseDown, .otherMouseDown]
+        // Nghe cả lúc nhả chuột: Terminal có thể chỉ đổi tab khi nhả (kéo tab, nhấn giữ menu Window) (TM-14).
+        let listenMask: CGEventMask = [CGEventType.flagsChanged, .leftMouseDown, .rightMouseDown, .otherMouseDown,
+                                       .leftMouseUp, .rightMouseUp, .otherMouseUp]
             .reduce(0) { $0 | (1 << $1.rawValue) }
         let listenCallback: CGEventTapCallBack = { _, type, event, refcon in
             let hook = Unmanaged<KeyboardHook>.fromOpaque(refcon!).takeUnretainedValue()
@@ -154,6 +189,11 @@ final class KeyboardHook {
         listenTap = nil
         tapRunLoop = nil
         shared.withLock { $0.resetGeneration += 1 }
+        contextQueue.async { [weak self] in
+            self?.updateTerminalTimer(active: false)
+            self?.focusSettleTimer?.cancel()
+            self?.focusSettleTimer = nil
+        }
     }
 
     func update(config: HookConfig) {
@@ -161,16 +201,37 @@ final class KeyboardHook {
             $0.config = config
             $0.resetGeneration += 1
         }
+        // Bật/tắt nhận agent CLI đổi được ngữ cảnh ngay, không chờ phím kế tiếp.
+        requestContextRefresh(fromTapThread: false)
     }
 
-    /// Gọi trên luồng chính khi ứng dụng frontmost đổi.
-    func frontmostChanged(to bundleID: String?) {
-        shared.withLock {
-            $0.frontmostBundleID = bundleID
-            $0.contextBundleID = bundleID
-            $0.resetGeneration += 1
+    /// Gọi trên luồng chính khi ứng dụng frontmost đổi. Quay lại Terminal mà lần dò trước của đúng tiến trình đó
+    /// thấy mọi tty đều agent thì dùng ngay "agent"; còn lại là Terminal (shell). Rồi dò lại ở hàng đợi nền.
+    func frontmostChanged(to bundleID: String?, pid: pid_t? = nil) {
+        let context = shared.withLock { s -> String? in
+            s.frontmostBundleID = bundleID
+            var id = bundleID
+            if bundleID == AgentContext.terminalBundleID, s.config.detectAgentCLI,
+               let pid, let last = s.lastTerminal, last.pid == pid, last.allAgent {
+                id = AgentContext.id
+            }
+            s.contextBundleID = id
+            s.resetGeneration += 1
+            return id
         }
-        requestContextRefresh(fromTapThread: false)
+        onContextChange?(context)
+        // Không để ngưỡng 80 ms chặn: lần dò vừa chạy có thể là của app trước, kết quả của nó sẽ bị bỏ.
+        requestContextRefresh(fromTapThread: false, force: true, focusMoved: true)
+    }
+
+    /// Gọi trên luồng chính khi Space đổi (vuốt trackpad, Mission Control, ⌃→). Terminal có cửa sổ ở cả hai Space thì
+    /// app frontmost không đổi, `frontmostChanged` không chạy, mà cửa sổ đang focus đã khác. Chỉ khi đang ở Terminal.
+    func activeSpaceChanged() {
+        let inTerminal = shared.withLock {
+            $0.frontmostBundleID == AgentContext.terminalBundleID || Self.isTerminalContext($0.contextBundleID)
+        }
+        guard inTerminal else { return }
+        requestContextRefresh(fromTapThread: false, force: true, focusMoved: true)
     }
 
     // MARK: - Xử lý sự kiện (luồng bắt phím)
@@ -184,10 +245,11 @@ final class KeyboardHook {
                 guard let tap = self?.listenTap, AXIsProcessTrusted() else { return }
                 CGEvent.tapEnable(tap: tap, enable: true)
             }
-        case .leftMouseDown, .rightMouseDown, .otherMouseDown:
+        case .leftMouseDown, .rightMouseDown, .otherMouseDown, .leftMouseUp, .rightMouseUp, .otherMouseUp:
+            // Nhả chuột cũng có thể đổi tab hay cửa sổ (thả tab vừa kéo, chọn mục menu Window): đặt cờ và dời lần dò.
             resetWord()
             tempKeyArmed = false
-            requestContextRefresh(after: 0.05)
+            requestContextRefresh(after: 0.05, focusMoved: true)
         case .flagsChanged:
             handleModifierFlags(event.flags.intersection(Self.modifierMask))
         default:
@@ -226,12 +288,50 @@ final class KeyboardHook {
             return nil
         }
 
+        // Tiếng gõ: chỉ đẩy sang hàng đợi âm thanh, không chờ. Phím tắt (⌘/⌃) và phím tự lặp không kêu.
+        if config.typingSound,
+           let kind = KeySound.kind(keyCode: UInt16(truncatingIfNeeded: keyCode),
+                                    command: flags.contains(.maskCommand), control: flags.contains(.maskControl),
+                                    autorepeat: event.getIntegerValueField(.keyboardEventAutorepeat) != 0) {
+            TypingSound.shared.play(kind)
+        }
+
         if !flags.intersection([.maskCommand, .maskControl, .maskAlternate]).isEmpty {
             // ⌘Space (Spotlight), ⌘Tab… có thể đổi nơi nhận phím; cửa sổ mới hiện ra sau một nhịp.
             resetWord()
-            requestContextRefresh(after: 0.15)
-            requestContextRefresh(after: 0.6)
+            // ⌃C, ⌃D: xét ký tự (ETX, EOT) để đúng cả Dvorak, và mã phím C, D của bàn phím ANSI phòng khi sự kiện
+            // không mang ký tự; dò thừa chỉ tốn vài lần đọc.
+            let controlCD = flags.contains(.maskControl) && !flags.contains(.maskCommand)
+                && ([0x03, 0x04].contains(Self.unicodeUnit(event)) || keyCode == 8 || keyCode == 2)
+            if contextID == AgentContext.id && controlCD {
+                // ⌃C, ⌃D ở agent: có thể vừa thoát về shell.
+                requestExitBurst()
+            } else {
+                // Chỉ ⌘} ⌘W ⌘N ⌘1, ⌃Tab, ⌃→… (bảng mã ở `FocusKeys`) có thể đổi tab hay cửa sổ. ⌘V, ⌃A, ⌃C… không
+                // đổi; ⌥ một mình chỉ gõ ký tự (⌥Enter xuống dòng trong agent).
+                let moves = FocusKeys.mayMoveFocus(keyCode: UInt16(truncatingIfNeeded: keyCode),
+                                                   command: flags.contains(.maskCommand),
+                                                   control: flags.contains(.maskControl))
+                requestContextRefresh(after: 0.15, focusMoved: moves)
+                requestContextRefresh(after: 0.6)
+            }
             return pass
+        }
+
+        if FocusKeys.mayMoveFocus(keyCode: UInt16(truncatingIfNeeded: keyCode), command: false, control: false) {
+            // F3, Mission Control: có thể đổi Space, cửa sổ.
+            requestContextRefresh(after: 0.15, focusMoved: true)
+        }
+
+        if keyCode == 36 || keyCode == 76 {
+            if contextID == AgentContext.id {
+                // Enter ở agent (/exit, Enter sau ⌃C…) có thể vừa thoát về shell: dò dày trong 2 s (TM-14).
+                requestExitBurst()
+            } else if contextID == AgentContext.terminalBundleID && config.detectAgentCLI {
+                // Enter ở shell có thể vừa chạy agent (claude): dò lại khi tiến trình kịp đổi.
+                requestContextRefresh(after: 0.4)
+                requestContextRefresh(after: 1.2)
+            }
         }
 
         let method = config.method(for: contextID)
@@ -416,30 +516,184 @@ final class KeyboardHook {
 
     // MARK: - Ngữ cảnh ứng dụng
 
+    static func isTerminalContext(_ id: String?) -> Bool {
+        id == AgentContext.terminalBundleID || id == AgentContext.id
+    }
+
+    /// Ký tự UTF-16 duy nhất mà phím tạo ra (0 nếu không có hay nhiều hơn một).
+    private static func unicodeUnit(_ event: CGEvent) -> UniChar {
+        var length = 0
+        var unit: UniChar = 0
+        event.keyboardGetUnicodeString(maxStringLength: 1, actualStringLength: &length, unicodeString: &unit)
+        return length == 1 ? unit : 0
+    }
+
     /// Đọc ứng dụng đang nhận phím (Spotlight, Raycast… không phải frontmost app) ở hàng đợi nền.
     /// Nhiều yêu cầu dồn dập (giữ phím mũi tên, click liên tục) được gộp: trong 80 ms chỉ đọc AX một lần,
     /// để app đang treo (mỗi lần đọc chờ tới 0,1 s) không làm hàng đợi dồn ứ và ngữ cảnh bị trễ.
-    private func requestContextRefresh(after delay: TimeInterval = 0, fromTapThread: Bool = true) {
+    /// `force`: bỏ qua ngưỡng đó (đổi app: phải đọc lại dù vừa đọc).
+    /// `focusMoved`: sự kiện có thể đổi cửa sổ hay tab đang focus. Ghi vào chốt ngay (không chờ `delay`, không bị
+    /// ngưỡng 80 ms gộp mất), để lần dò nào chạy sau cũng biết, và hẹn thêm lần dò lúc hết `FocusGate.settle`.
+    private func requestContextRefresh(after delay: TimeInterval = 0, fromTapThread: Bool = true, force: Bool = false,
+                                       focusMoved: Bool = false) {
+        let now = ProcessInfo.processInfo.systemUptime
         if fromTapThread {
-            lastContextRequest = ProcessInfo.processInfo.systemUptime
+            lastContextRequest = now
+        }
+        if focusMoved {
+            shared.withLock { $0.focusGate.focusMoved(at: now) }
+            contextQueue.async { [weak self] in self?.scheduleSettleProbe() }
         }
         contextQueue.asyncAfter(deadline: .now() + delay) { [weak self] in
-            guard let self else { return }
-            let now = ProcessInfo.processInfo.systemUptime
-            if now - self.lastContextRead < 0.08 { return }
-            self.lastContextRead = now
-            let focused = Self.focusedBundleID()
-            self.shared.withLock { s in
-                let id = focused ?? s.frontmostBundleID
-                if s.contextBundleID != id {
-                    s.contextBundleID = id
-                    s.resetGeneration += 1
-                }
-            }
+            self?.refreshContextIfDue(force: force)
         }
     }
 
-    private static func focusedBundleID() -> String? {
+    /// Còn nút chuột nào đang nhấn. Dùng CoreGraphics (gọi được ngoài luồng chính), không dùng NSEvent.
+    private static func anyMouseButtonDown() -> Bool {
+        [CGMouseButton.left, .right, .center].contains { CGEventSource.buttonState(.combinedSessionState, button: $0) }
+    }
+
+    /// Chỉ chạy trên contextQueue. Hẹn (hay dời) lần dò `force` ở `settleProbeDelay` sau sự kiện đổi focus cuối:
+    /// lần dò ở +0,05 s hay +0,15 s có thể bị ngưỡng 80 ms bỏ qua, và nếu chạy thì ở ca lẫn lộn ra shell vì chưa hết
+    /// `settle`. Chỉ khi nhận agent đang bật và Terminal ở trước (click từ app khác sang Terminal thì `frontmostChanged`
+    /// theo sau và hẹn lại), để click ở app khác không thêm lần đọc AX nào.
+    /// Sự kiện mới đặt lại số lần dò lại (`settleRetry`).
+    private func scheduleSettleProbe() {
+        settleRetry.reset()
+        let (detect, frontmost, lastMove) = shared.withLock {
+            ($0.config.detectAgentCLI, $0.frontmostBundleID, $0.focusGate.lastMove)
+        }
+        guard detect, frontmost == AgentContext.terminalBundleID, lastMove.isFinite else { return }
+        let timer: DispatchSourceTimer
+        if let existing = focusSettleTimer {
+            timer = existing
+        } else {
+            timer = DispatchSource.makeTimerSource(queue: contextQueue)
+            timer.setEventHandler { [weak self] in self?.settleProbeFired() }
+            timer.resume()
+            focusSettleTimer = timer
+        }
+        // Leeway chỉ cho phép trễ, không sớm: lần dò luôn bắt đầu sau lastMove + settle.
+        let delay = max(lastMove + Self.settleProbeDelay - ProcessInfo.processInfo.systemUptime, 0)
+        timer.schedule(deadline: .now() + delay, leeway: .milliseconds(20))
+    }
+
+    /// Chỉ chạy trên contextQueue. Lần dò settle; cờ vẫn còn (AX quá giờ, chuột còn nhấn) thì hẹn lại đúng timer đó
+    /// sau `SettleRetry.interval`, tối đa `SettleRetry.maxRetries` lần, chỉ khi vẫn ở Terminal và còn bật nhận agent.
+    private func settleProbeFired() {
+        refreshContextIfDue(force: true)
+        let (detect, frontmost, flag) = shared.withLock {
+            ($0.config.detectAgentCLI, $0.frontmostBundleID, $0.focusGate.mayHaveMoved)
+        }
+        guard detect, frontmost == AgentContext.terminalBundleID,
+              let delay = settleRetry.next(flagStillSet: flag) else { return }
+        focusSettleTimer?.schedule(deadline: .now() + delay, leeway: .milliseconds(20))
+    }
+
+    /// Gọi trên luồng bắt phím. Chỉ đẩy sang contextQueue, không chờ.
+    private func requestExitBurst() {
+        lastContextRequest = ProcessInfo.processInfo.systemUptime
+        contextQueue.async { [weak self] in self?.startExitBurst() }
+    }
+
+    /// Chỉ chạy trên contextQueue. Đặt lại chuỗi dò dày từ đầu trên đúng một timer (không tạo timer mỗi phím).
+    private func startExitBurst() {
+        exitBurstStart = ProcessInfo.processInfo.systemUptime
+        exitBurstStep = 0
+        let timer: DispatchSourceTimer
+        if let existing = exitBurstTimer {
+            timer = existing
+        } else {
+            timer = DispatchSource.makeTimerSource(queue: contextQueue)
+            timer.setEventHandler { [weak self] in self?.exitBurstFired() }
+            timer.resume()
+            exitBurstTimer = timer
+        }
+        timer.schedule(deadline: .now() + Self.exitBurstDelays[0], leeway: .milliseconds(30))
+    }
+
+    /// Chỉ chạy trên contextQueue.
+    private func exitBurstFired() {
+        exitBurstStep += 1
+        if exitBurstStep < Self.exitBurstDelays.count {
+            let next = exitBurstStart + Self.exitBurstDelays[exitBurstStep] - ProcessInfo.processInfo.systemUptime
+            exitBurstTimer?.schedule(deadline: .now() + max(next, 0.05), leeway: .milliseconds(30))
+        }
+        // Các mốc cách nhau ≥ 150 ms và chỉ một timer, nên không cần ngưỡng 80 ms để chống dồn ứ.
+        refreshContextIfDue(force: true)
+    }
+
+    /// Chỉ chạy trên contextQueue.
+    private func refreshContextIfDue(force: Bool = false) {
+        let now = ProcessInfo.processInfo.systemUptime
+        if !force && now - lastContextRead < 0.08 { return }
+        lastContextRead = now
+
+        // Chụp app frontmost TRƯỚC mọi lần đọc (AX, tiến trình), để biết kết quả đã cũ chưa khi ghi.
+        let (frontmost, detect) = shared.withLock { ($0.frontmostBundleID, $0.config.detectAgentCLI) }
+        let focused = Self.focusedApp()
+        let app = focused?.bundleID ?? frontmost
+        let snapshot: TerminalFocus.Snapshot?
+        if detect && app == AgentContext.terminalBundleID,
+           let pid = focused?.pid ?? NSRunningApplication.runningApplications(withBundleIdentifier: AgentContext.terminalBundleID)
+               .first?.processIdentifier {
+            let previous = lastTerminalSnapshot
+            // Nút chuột còn nhấn lúc bắt đầu hay lúc xong lần đọc: tiêu đề có thể là của tab cũ (Terminal đổi tab lúc
+            // nhả). Đọc cả hai lúc, phòng sự kiện nhấn hay nhả tới tap trễ hơn lần dò.
+            let mouseDownAtStart = Self.anyMouseButtonDown()
+            if let read = TerminalProbe.read(terminalPID: pid) {
+                let mouseDown = mouseDownAtStart || Self.anyMouseButtonDown()
+                // Quyết định dưới khoá (chỉ so vài chuỗi): chốt tính cả sự kiện đổi focus tới trong lúc đọc AX.
+                // `now` là lúc bắt đầu lần dò, trước mọi lần đọc.
+                snapshot = shared.withLock {
+                    TerminalFocus.decide(terminalPID: pid, ttys: read.ttys, title: read.title, previous: previous,
+                                         gate: &$0.focusGate, probeStart: now, mouseDown: mouseDown)
+                }
+            } else {
+                snapshot = TerminalFocus.Snapshot(terminalPID: pid, kinds: [:], kind: .shell)
+            }
+            lastTerminalSnapshot = snapshot
+        } else {
+            snapshot = nil
+        }
+        let id = snapshot?.kind == .agent ? AgentContext.id : app
+
+        let changed = shared.withLock { s -> Bool? in
+            // Trong lúc dò, người dùng đã đổi app: kết quả này là của app trước, bỏ. frontmostChanged đã đặt
+            // ngữ cảnh mới và hẹn một lần dò khác.
+            guard s.frontmostBundleID == frontmost else { return nil }
+            if let snapshot { s.lastTerminal = (snapshot.terminalPID, snapshot.kind == .agent && !snapshot.isMixed) }
+            guard s.contextBundleID != id else { return false }
+            s.contextBundleID = id
+            s.resetGeneration += 1
+            return true
+        }
+        guard let changed else { return }
+        updateTerminalTimer(active: detect && Self.isTerminalContext(id) && AXIsProcessTrusted())
+        if changed {
+            DispatchQueue.main.async { [weak self] in self?.onContextChange?(id) }
+        }
+    }
+
+    /// Chỉ chạy trên contextQueue. Timer chỉ sống khi đang ở Terminal; ra app khác là huỷ, nên lúc rảnh app không thức dậy.
+    private func updateTerminalTimer(active: Bool) {
+        if !active {
+            terminalTimer?.cancel()
+            terminalTimer = nil
+            exitBurstTimer?.cancel()
+            exitBurstTimer = nil
+            return
+        }
+        guard terminalTimer == nil else { return }
+        let timer = DispatchSource.makeTimerSource(queue: contextQueue)
+        timer.schedule(deadline: .now() + 1, repeating: 1, leeway: .milliseconds(200))
+        timer.setEventHandler { [weak self] in self?.refreshContextIfDue() }
+        timer.resume()
+        terminalTimer = timer
+    }
+
+    private static func focusedApp() -> (pid: pid_t, bundleID: String)? {
         guard AXIsProcessTrusted() else { return nil }
         let system = AXUIElementCreateSystemWide()
         AXUIElementSetMessagingTimeout(system, 0.1)
@@ -448,7 +702,8 @@ final class KeyboardHook {
               let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
         var pid: pid_t = 0
         guard AXUIElementGetPid(value as! AXUIElement, &pid) == .success else { return nil }
-        return NSRunningApplication(processIdentifier: pid)?.bundleIdentifier
+        guard let bundleID = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier else { return nil }
+        return (pid, bundleID)
     }
 
     // MARK: - Gửi phím
@@ -466,7 +721,8 @@ final class KeyboardHook {
     }
 
     private func target(proxy: CGEventTapProxy?) -> Target {
-        let id = contextID
+        // Agent CLI vẫn là Terminal về cách nhận phím: "Sửa gợi ý", "Từng phím" theo luật của Terminal.
+        let id = contextID == AgentContext.id ? AgentContext.terminalBundleID : contextID
         return Target(proxy: proxy,
                       fixAutocomplete: id.map { config.fixAutocompleteApps.contains($0) } ?? false,
                       stepByStep: id.map { config.stepByStepApps.contains($0) } ?? false)

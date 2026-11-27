@@ -196,13 +196,27 @@ private struct MacroTab: View {
 private struct AppsTab: View {
     @ObservedObject var settings: Settings
 
+    /// Luật của agent CLI có mục riêng khi đang bật nhận agent; tắt thì vẫn hiện trong danh sách để xoá được.
     private var sortedRules: [(id: String, rule: AppRule)] {
         settings.rules.map { ($0.key, $0.value) }
+            .filter { !(settings.detectAgentCLI && $0.0 == AgentContext.id) }
             .sorted { $0.rule.name.localizedCaseInsensitiveCompare($1.rule.name) == .orderedAscending }
     }
 
     var body: some View {
         Form {
+            Section {
+                Toggle("Nhận ra agent CLI (claude, opencode…) trong Terminal và dùng luật riêng", isOn: $settings.detectAgentCLI)
+                if settings.detectAgentCLI {
+                    RuleRow(settings: settings, bundleID: AgentContext.id,
+                            rule: settings.rules[AgentContext.id] ?? AppRule(name: AgentContext.displayName))
+                }
+            } header: {
+                Text("Agent CLI trong Terminal")
+            } footer: {
+                Text("Gõ tiếng Việt trong claude, opencode, codex, gemini… mà dấu nhắc shell trong cùng Terminal vẫn theo luật của Terminal (thường là tiếng Anh). Chỉ hỗ trợ Terminal của macOS; agent chạy trong tmux hay qua ssh không nhận ra được, khi đó dùng luật của Terminal. Không chắc thì coi là shell. Cần mục tên tiến trình đang chạy trong tiêu đề cửa sổ Terminal (mặc định bật). Tắt sẵn.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Section {
                 if sortedRules.isEmpty {
                     Text("Chưa có ứng dụng nào. Dùng phím tắt trong một ứng dụng, hoặc thêm từ danh sách bên dưới.")
@@ -251,7 +265,8 @@ private struct RuleRow: View {
                 .frame(width: 22, height: 22)
             VStack(alignment: .leading, spacing: 1) {
                 Text(rule.name)
-                Text(bundleID).font(.caption2).foregroundStyle(.secondary)
+                Text(isAgent ? "claude, opencode, codex, gemini… trong Terminal" : bundleID)
+                    .font(.caption2).foregroundStyle(.secondary)
             }
             Spacer()
             Picker("", selection: Binding(
@@ -262,27 +277,34 @@ private struct RuleRow: View {
             }
             .labelsHidden()
             .frame(width: 150)
-            Toggle("Sửa gợi ý", isOn: Binding(
-                get: { settings.fixAutocomplete(for: bundleID) },
-                set: { settings.setFixAutocomplete($0, for: bundleID, name: rule.name) }
-            ))
-            .toggleStyle(.checkbox)
-            Toggle("Từng phím", isOn: Binding(
-                get: { settings.sendStepByStep(for: bundleID) },
-                set: { settings.setSendStepByStep($0, for: bundleID, name: rule.name) }
-            ))
-            .toggleStyle(.checkbox)
+            // Agent CLI nhận phím như Terminal: "Sửa gợi ý", "Từng phím" theo luật của Terminal.
+            if !isAgent {
+                Toggle("Sửa gợi ý", isOn: Binding(
+                    get: { settings.fixAutocomplete(for: bundleID) },
+                    set: { settings.setFixAutocomplete($0, for: bundleID, name: rule.name) }
+                ))
+                .toggleStyle(.checkbox)
+                Toggle("Từng phím", isOn: Binding(
+                    get: { settings.sendStepByStep(for: bundleID) },
+                    set: { settings.setSendStepByStep($0, for: bundleID, name: rule.name) }
+                ))
+                .toggleStyle(.checkbox)
+            }
             Button {
                 settings.rules.removeValue(forKey: bundleID)
             } label: {
                 Image(systemName: "trash")
             }
             .buttonStyle(.borderless)
-            .help("Xoá cài đặt riêng")
+            .help(isAgent ? "Về \"Theo mặc định\"" : "Xoá cài đặt riêng")
+            .disabled(isAgent && settings.rules[bundleID] == nil)
         }
     }
 
+    private var isAgent: Bool { bundleID == AgentContext.id }
+
     private func icon() -> NSImage {
+        if isAgent, let image = NSImage(systemSymbolName: "terminal", accessibilityDescription: nil) { return image }
         if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
             return NSWorkspace.shared.icon(forFile: url.path)
         }
@@ -394,6 +416,23 @@ private struct SystemTab: View {
                         Text(message).font(.caption).foregroundStyle(.orange)
                     }
                 }
+            }
+            Section {
+                Toggle("Tiếng máy đánh chữ", isOn: $settings.typingSound)
+                Slider(value: $settings.typingSoundVolume, in: 0...1) {
+                    Text("Âm lượng")
+                } minimumValueLabel: {
+                    Image(systemName: "speaker.fill").foregroundStyle(.secondary)
+                } maximumValueLabel: {
+                    Image(systemName: "speaker.wave.3.fill").foregroundStyle(.secondary)
+                }
+                .disabled(!settings.typingSound)
+                .opacity(settings.typingSound ? 1 : 0.5)
+            } header: {
+                Text("Tiếng gõ")
+            } footer: {
+                Text("Kêu như máy đánh chữ Hermes ở mọi phím, mọi ứng dụng (cả khi gõ tiếng Anh). Phím tắt ⌘/⌃ và phím giữ lâu không kêu.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             Section("Khởi động và cập nhật") {
                 Toggle("Khởi động cùng macOS", isOn: Binding(
