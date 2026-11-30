@@ -11,7 +11,16 @@ import AVFoundation
 /// - Engine chỉ bật ở lần phát đầu; ngừng gõ `idleTimeout` giây thì tắt engine (giữ buffer).
 /// - Tắt cài đặt thì tắt engine và nhả buffer.
 /// - Chỉ nạp file nằm trong bundle của app, không nạp đường dẫn từ cài đặt.
+///
+/// Gõ nhanh không dính tiếng: mỗi bản thu đã bỏ đoạn trước cú gõ; phím cách nhau dưới `KeySoundTrim.fastGap` thì
+/// phát bản ngắn (cắt trước tiếng nhả phím), xem `KeySoundTrim`.
 final class TypingSound {
+    /// Một bản thu ở hai độ dài: đủ (gõ chậm) và ngắn (gõ nhanh).
+    private struct Voice {
+        let full: AVAudioPCMBuffer
+        let short: AVAudioPCMBuffer
+    }
+
     static let shared = TypingSound()
 
     private static let playerCount = 12
@@ -27,7 +36,7 @@ final class TypingSound {
     // Chỉ dùng trên `queue`.
     private var enabled = false
     private var volume: Float = 0.6
-    private var buffers: [KeySoundKind: [AVAudioPCMBuffer]] = [:]
+    private var buffers: [KeySoundKind: [Voice]] = [:]
     private var engine: AVAudioEngine?
     private var players: [AVAudioPlayerNode] = []
     private var nextPlayer = 0
@@ -65,14 +74,16 @@ final class TypingSound {
     private func playNow(_ kind: KeySoundKind) {
         guard enabled, Date() >= retryAfter else { return }
         guard startEngineIfNeeded(), !players.isEmpty,
-              let choices = buffers[kind], let buffer = choices.randomElement() else { return }
+              let choices = buffers[kind], let voice = choices.randomElement() else { return }
+        let now = Date()
+        let buffer = KeySoundTrim.useShort(kind, gap: now.timeIntervalSince(lastPlay)) ? voice.short : voice.full
         let player = players[nextPlayer]
         nextPlayer = (nextPlayer + 1) % players.count
         // Lệch âm lượng nhẹ cho phím chữ để nghe không đều như máy.
         player.volume = kind == .key ? Float.random(in: 0.81...0.99) : 0.9
         player.scheduleBuffer(buffer, at: nil, options: .interrupts, completionHandler: nil)
         if !player.isPlaying { player.play() }
-        lastPlay = Date()
+        lastPlay = now
         scheduleIdleCheck(after: Self.idleTimeout)
     }
 
@@ -94,26 +105,49 @@ final class TypingSound {
     }
 
     private func loadBuffers() -> Bool {
-        var loaded: [KeySoundKind: [AVAudioPCMBuffer]] = [:]
+        var loaded: [KeySoundKind: [Voice]] = [:]
         for (name, kind) in Self.files {
             guard let url = Bundle.main.url(forResource: name, withExtension: "wav"),
                   let file = try? AVAudioFile(forReading: url),
                   file.length > 0, file.length < 48_000 * 5,
-                  let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat,
-                                                frameCapacity: AVAudioFrameCount(file.length)),
-                  (try? file.read(into: buffer)) != nil else { continue }
-            loaded[kind, default: []].append(buffer)
+                  let raw = AVAudioPCMBuffer(pcmFormat: file.processingFormat,
+                                             frameCapacity: AVAudioFrameCount(file.length)),
+                  (try? file.read(into: raw)) != nil,
+                  let channels = Self.samples(raw) else { continue }
+            let rate = raw.format.sampleRate
+            guard let full = Self.buffer(KeySoundTrim.trim(channels, sampleRate: rate, keep: nil), format: raw.format),
+                  let short = Self.buffer(KeySoundTrim.trim(channels, sampleRate: rate, keep: KeySoundTrim.shortLength),
+                                          format: raw.format) else { continue }
+            loaded[kind, default: []].append(Voice(full: full, short: short))
         }
         // Mọi buffer phải cùng định dạng để nối chung các player node.
-        let all = loaded.values.flatMap { $0 }
+        let all = loaded.values.flatMap { $0.map(\.full) }
         guard loaded.count == KeySoundKind.allCases.count, let first = all.first?.format,
               all.allSatisfy({ $0.format == first }) else { return false }
         buffers = loaded
         return true
     }
 
+    /// Mẫu float của từng kênh. processingFormat của AVAudioFile luôn là float không xen kênh.
+    private static func samples(_ buffer: AVAudioPCMBuffer) -> [[Float]]? {
+        guard let data = buffer.floatChannelData, buffer.frameLength > 0 else { return nil }
+        let n = Int(buffer.frameLength)
+        return (0..<Int(buffer.format.channelCount)).map { Array(UnsafeBufferPointer(start: data[$0], count: n)) }
+    }
+
+    private static func buffer(_ channels: [[Float]], format: AVAudioFormat) -> AVAudioPCMBuffer? {
+        guard channels.count == Int(format.channelCount), let n = channels.first?.count, n > 0,
+              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(n)),
+              let data = buffer.floatChannelData else { return nil }
+        buffer.frameLength = AVAudioFrameCount(n)
+        for (c, ch) in channels.enumerated() {
+            ch.withUnsafeBufferPointer { data[c].update(from: $0.baseAddress!, count: n) }
+        }
+        return buffer
+    }
+
     private func build() {
-        guard let format = buffers.values.first?.first?.format else { return }
+        guard let format = buffers.values.first?.first?.full.format else { return }
         let engine = AVAudioEngine()
         var players: [AVAudioPlayerNode] = []
         for _ in 0..<Self.playerCount {

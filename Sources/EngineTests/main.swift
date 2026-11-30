@@ -356,6 +356,29 @@ expect(sound(0, cmd: true), "nil", "⌘A")
 expect(sound(49, ctrl: true), "nil", "⌃Space")
 expect(sound(0, rep: true), "nil", "giữ phím tự lặp")
 expect(sound(51, rep: true), "nil", "giữ Delete")
+// Gõ nhanh không dính tiếng: bỏ đoạn trước cú gõ, bản ngắn cắt trước tiếng nhả phím
+expect(KeySoundTrim.useShort(.key, gap: 0.1) ? "ngắn" : "đủ", "ngắn", "gõ nhanh: bản ngắn")
+expect(KeySoundTrim.useShort(.key, gap: 0.5) ? "ngắn" : "đủ", "đủ", "gõ chậm: bản đủ")
+expect(KeySoundTrim.useShort(.backspace, gap: 0.05) ? "ngắn" : "đủ", "ngắn", "xoá nhanh: bản ngắn")
+expect(KeySoundTrim.useShort(.enter, gap: 0.05) ? "ngắn" : "đủ", "đủ", "Enter luôn đủ chuông")
+// 1000 mẫu/giây cho dễ đếm: ồn nhỏ 40 mẫu, cú gõ ở mẫu 40, rồi tiếng nhả phím ở mẫu 160
+var rec = [Float](repeating: 0.01, count: 300)
+rec[40] = 1; rec[41] = -0.8; rec[160] = 0.3
+expect("\(KeySoundTrim.onset([rec]) ?? -1)", "40", "tìm cú gõ")
+let fullRec = KeySoundTrim.trim([rec], sampleRate: 1000, keep: nil)[0]
+expect("\(fullRec.count)", "263", "bản đủ: bỏ ồn trước cú gõ, giữ 3 ms trước")
+expect("\(fullRec[3])", "1.0", "bản đủ: cú gõ nguyên vẹn")
+expect("\(fullRec[0])", "0.0", "bản đủ: vuốt to dần, không lụp bụp đầu tiếng")
+let shortRec = KeySoundTrim.trim([rec], sampleRate: 1000, keep: 0.09)[0]
+expect("\(shortRec.count)", "93", "bản ngắn: 3 ms trước + 90 ms sau cú gõ")
+expect(shortRec.contains(0.3) ? "còn" : "hết", "hết", "bản ngắn: không còn tiếng nhả phím")
+expect("\(shortRec[3])", "1.0", "bản ngắn: cú gõ nguyên vẹn")
+expect("\(shortRec.last ?? -1)", "0.0", "bản ngắn: vuốt nhỏ dần về 0")
+let stereo = KeySoundTrim.trim([rec, [Float](repeating: 0, count: 300)], sampleRate: 1000, keep: 0.09)
+expect("\(stereo.map(\.count))", "[93, 93]", "hai kênh cắt cùng chỗ")
+expect("\(KeySoundTrim.trim([[0, 0, 0]], sampleRate: 1000, keep: 0.09)[0].count)", "3", "im lặng: giữ nguyên")
+expect("\(KeySoundTrim.trim([[]], sampleRate: 1000, keep: 0.09)[0].count)", "0", "rỗng: giữ nguyên")
+expect("\(KeySoundTrim.trim([[0.5, 0, 0]], sampleRate: 1000, keep: 0.09)[0].count)", "3", "cú gõ ở mẫu đầu, ngắn hơn bản ngắn")
 
 // Agent CLI trong Terminal: tiêu đề cửa sổ (4 tiêu đề thật, đo trên máy ngày 26/11) và một tiêu đề OSC giả
 let titleClaude = "macos — ✳ Claude Code — claude — 120×30"

@@ -11,6 +11,8 @@ struct HookConfig {
     var autoRestoreEnglish = true
     var hotkey = HotkeySpec(keyCode: nil, modifiers: HotkeySpec.control | HotkeySpec.shift)
     var stepByStepApps: Set<String> = []
+    /// Ứng dụng nhận phím xoá kèm Shift thay vì phím xoá trơn (xem `Settings.shiftDeleteApps`).
+    var shiftDeleteApps: Set<String> = []
     var quickTelex = false
     var quickStartConsonant = false
     var quickEndConsonant = false
@@ -714,6 +716,7 @@ final class KeyboardHook {
         var proxy: CGEventTapProxy?
         var fixAutocomplete: Bool
         var stepByStep: Bool
+        var shiftDelete: Bool
 
         func post(_ e: CGEvent) {
             if let proxy { e.tapPostEvent(proxy) } else { e.post(tap: .cgSessionEventTap) }
@@ -725,7 +728,8 @@ final class KeyboardHook {
         let id = contextID == AgentContext.id ? AgentContext.terminalBundleID : contextID
         return Target(proxy: proxy,
                       fixAutocomplete: id.map { config.fixAutocompleteApps.contains($0) } ?? false,
-                      stepByStep: id.map { config.stepByStepApps.contains($0) } ?? false)
+                      stepByStep: id.map { config.stepByStepApps.contains($0) } ?? false,
+                      shiftDelete: id.map { config.shiftDeleteApps.contains($0) } ?? false)
     }
 
     private func send(_ result: EditResult, to target: Target) {
@@ -736,17 +740,18 @@ final class KeyboardHook {
             backspaces += 1
         }
         for _ in 0..<backspaces {
-            postKey(Self.deleteKeyCode, to: target)
+            postKey(Self.deleteKeyCode, shift: target.shiftDelete, to: target)
         }
         if !result.text.isEmpty {
             postText(result.text, to: target)
         }
     }
 
-    private func postKey(_ code: CGKeyCode, to target: Target) {
+    /// `shift`: gửi kèm cờ Shift. macOS và Chromium coi Shift+Delete là xoá lùi một ký tự như Delete.
+    private func postKey(_ code: CGKeyCode, shift: Bool = false, to target: Target) {
         for down in [true, false] {
             guard let e = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down) else { continue }
-            e.flags = .maskNonCoalesced
+            e.flags = shift ? [.maskNonCoalesced, .maskShift] : .maskNonCoalesced
             e.setIntegerValueField(.eventSourceUserData, value: Self.syntheticMarker)
             target.post(e)
         }

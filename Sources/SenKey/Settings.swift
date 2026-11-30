@@ -162,6 +162,11 @@ final class Settings: ObservableObject {
         "com.microsoft.Excel",
     ]
 
+    /// Ứng dụng có ô nhập nuốt phím xoá trơn: trang tab mới của Aside (chế độ tìm kiếm) dùng phím xoá đầu tiên
+    /// để tắt gợi ý tự hoàn thành (hiện ~50 ms sau mỗi lần chữ đổi) mà không xoá chữ, nên phím xoá thứ hai SenKey gửi
+    /// bị mất ("vieetj" → "viêệt"). Đoạn mã đó bỏ qua phím xoá kèm Shift; đã thử trên Aside 1.0.1125.1, 30/11/2026.
+    static let shiftDeleteApps: Set<String> = ["at.studio.AsideBrowser"]
+
     /// Ứng dụng terminal: gõ tắt bung ở đây là gõ lệnh, và Enter của người dùng sẽ chạy nó (TM-9),
     /// nên mặc định không bung gõ tắt trong các app này.
     static let terminalApps: Set<String> = [
@@ -347,6 +352,7 @@ final class Settings: ObservableObject {
         c.defaultMethod = method(for: nil)
         for id in rules.keys { c.appMethods[id] = .some(method(for: id)) }
         c.fixAutocompleteApps = Self.autocompleteApps
+        c.shiftDeleteApps = Self.shiftDeleteApps
         for (id, rule) in rules {
             if let fix = rule.fixAutocomplete {
                 if fix { c.fixAutocompleteApps.insert(id) } else { c.fixAutocompleteApps.remove(id) }
