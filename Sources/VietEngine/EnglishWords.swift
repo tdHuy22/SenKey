@@ -1,5 +1,5 @@
 // File sinh tự động bởi Tools/EnglishWords/generate.sh (wordfreq 3.1.1). Đừng sửa tay.
-// 1415 từ tiếng Anh mà Telex gõ hỏng; xem luật chọn trong Tools/EnglishWords/pick.py.
+// 1414 từ tiếng Anh mà Telex gõ hỏng; xem luật chọn trong Tools/EnglishWords/pick.py.
 
 enum EnglishWords {
     static func contains(_ word: String) -> Bool { set.contains(word) }
@@ -10,7 +10,7 @@ enum EnglishWords {
         affirmation affirmative affirmed affirming affleck afflicted affliction affluent afford affordability
         affordable afforded affords ajay amassed apa ariz arr arrange arranged arrangement arrangements arranging
         array arrays arrears arrest arrested arresting arrests arrival arrivals arrive arrived arrives arriving
-        arrogance arrogant arrow arrows arya asparagus ass assad assailant assam assange assassin assassinate
+        arrogance arrogant arrow arrows arya asparagus assad assailant assam assange assassin assassinate
         assassinated assassination assassins assault assaulted assaulting assaults assay assemble assembled
         assemblies assembling assembly assent assert asserted asserting assertion assertions assertive asserts asses
         assess assessed assessing assessment assessments asset assets asshole assholes assign assigned assigning

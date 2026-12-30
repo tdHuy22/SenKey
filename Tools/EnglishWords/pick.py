@@ -20,6 +20,8 @@ VIET_WINS = {
     # từ ít gặp mà wordfreq không có
     "ef": "è", "ere": "ể", "hops": "hóp", "mums": "múm", "suns": "sún", "lows": "lớ", "quits": "quít",
     "gis": "gí", "reef": "rề", "rees": "rế", "urn": "ủn", "bern": "bẻn",
+    # không phải từ Việt: "as" gõ lặp s để bỏ dấu sắc, cho tên lệnh như as-start (muốn "ass" thì gõ "asss")
+    "ass": "as",
 }
 
 keep = set()
