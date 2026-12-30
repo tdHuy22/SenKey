@@ -9,7 +9,7 @@ Telex · VNI · Simple Telex · VIQR · gõ tắt · kiểu gõ riêng cho từn
 ![macOS 13+](https://img.shields.io/badge/macOS-13%2B-000000?logo=apple&logoColor=white)
 ![Swift 5](https://img.shields.io/badge/Swift-5-F05138?logo=swift&logoColor=white)
 ![Universal](https://img.shields.io/badge/Apple%20Silicon%20%2B%20Intel-universal-4B8BBE)
-![Tests](https://img.shields.io/badge/tests-343%2F343%20passing-2ea44f)
+![Tests](https://img.shields.io/badge/tests-497%2F497%20passing-2ea44f)
 ![Speed](https://img.shields.io/badge/engine-~1.2%C2%B5s%2Fph%C3%ADm-orange)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
@@ -30,7 +30,7 @@ Telex · VNI · Simple Telex · VIQR · gõ tắt · kiểu gõ riêng cho từn
 | 🤖 **Agent CLI trong Terminal** | Gõ tiếng Việt trong `claude`, `opencode`, `codex`, `gemini`… mà dấu nhắc shell trong cùng Terminal vẫn tiếng Anh. Tắt sẵn, bật trong Cài đặt |
 | 🚫 **Không marked text** | Không có chữ gạch chân, không lặp chữ kiểu `viêviệt` |
 | 🌐 **Sửa lỗi ô gợi ý** | Thanh địa chỉ Chrome / Safari / Firefox / Edge / Arc / Cốc Cốc, Spotlight, Raycast, Alfred, Excel |
-| 🔤 **Tự khôi phục tiếng Anh** | Từ điển 1.415 từ: `different`, `message`, `more`, `data` vẫn là chính nó. Từ trùng tiếng Việt (`this` → `thí`) thì nhấn **Esc** để lấy lại tiếng Anh |
+| 🔤 **Tự khôi phục tiếng Anh** | Từ điển 1.414 từ: `different`, `message`, `more`, `data` vẫn là chính nó. Từ trùng tiếng Việt (`this` → `thí`) thì nhấn **Esc** để lấy lại tiếng Anh |
 | 🔔 **Tiếng máy đánh chữ** | Lách cách như máy Hermes thời xưa ở mọi phím, Enter có chuông "ting". Tắt sẵn, bật ở menu, chỉnh âm lượng trong Cài đặt |
 | 🔄 **Tự cập nhật** | Mỗi ngày hỏi GitHub một lần, kiểm chữ ký trước khi cài. Tắt được |
 | ⚡ **Siêu nhẹ** | Engine xử lý mỗi phím trong khoảng 1,2 µs, app nằm gọn trên menu bar |
@@ -155,6 +155,7 @@ flowchart LR
   Chuyển sang **En** trước khi gõ mật khẩu ở đó, hoặc đặt Terminal ở chế độ tiếng Anh.
 - Sau khi nhấn Space rồi Backspace quay lại từ trước, cần gõ lại cả từ để thêm dấu.
 - Từ tiếng Anh trùng một từ Việt có thật (`this` → `thí`, `has` → `há`) giữ dạng tiếng Việt, vì Telex chỉ có đúng cách gõ đó. Nhấn **Esc** để lấy lại tiếng Anh.
+- `ass` ra `as`, để gõ được tên lệnh như `as-start`. Muốn chữ `ass` thì gõ `asss`.
 - Nhận agent CLI chỉ chạy trong **Terminal** của macOS (iTerm, Ghostty, Warp… dùng luật của app như cũ).
   Agent chạy trong `tmux`, `screen` hay qua `ssh` không nhận ra được; khi không chắc, SenKey coi là dấu nhắc shell.
   Vừa mở hay thoát agent, có thể mất tới khoảng 1 giây (sau Enter, ⌃C, ⌃D thì nhanh hơn) để biểu tượng Vi/En đổi theo.
@@ -196,7 +197,7 @@ SenKey/
 │   │   ├── TypingSound.swift               # phát tiếng máy đánh chữ (AVAudioEngine)
 │   │   ├── TerminalProbe.swift             # dò tiến trình nền trong các tty của Terminal.app
 │   │   └── Diagnostics.swift               # nhật ký sự kiện, báo lỗi
-│   └── EngineTests/main.swift              # 343 test mô phỏng gõ, chạy tự động khi build
+│   └── EngineTests/main.swift              # 497 test mô phỏng gõ, chạy tự động khi build
 ├── Resources/Sounds/                       # tiếng máy đánh chữ (CC0, xem bên dưới)
 ├── Tools/KeyProbe/                         # công cụ ghi log sự kiện phím để debug
 ├── Tools/EnglishWords/                     # sinh lại từ điển tiếng Anh

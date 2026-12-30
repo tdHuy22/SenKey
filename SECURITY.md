@@ -25,6 +25,6 @@ codesign --verify --strict --deep -R '=identifier "vn.senkey.app" and certificat
 ## SenKey làm gì với phím bạn gõ
 
 - Chỉ giữ trong bộ nhớ các chữ của từ đang gõ, để đặt dấu; bỏ đi khi bạn gõ dấu cách, click chuột hay đổi ứng dụng.
-- Không gửi phím đi đâu (app không có mã kết nối mạng) và không ghi phím ra file.
+- Không gửi phím đi đâu và không ghi phím ra file. App chỉ kết nối mạng để hỏi và tải bản mới từ GitHub (tắt tự kiểm tra được trong Cài đặt).
 - Ô mật khẩu thật bật Secure Input: macOS không đưa phím ở đó cho SenKey.
 - Lời hỏi mật khẩu trong Terminal (`sudo`, `ssh`) không phải ô mật khẩu thật: hãy chuyển sang **En** trước khi gõ.
